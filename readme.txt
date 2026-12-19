@@ -1,8 +1,8 @@
-=== LastLayer AI — Live 3D Avatar & Chat for WordPress & WooCommerce ===
+=== LastLayer AI — Live 3D Avatar & Chat for WooCommerce ===
 Contributors: lastlayer
 Tags: ai, chatbot, woocommerce, live-avatar, rag
 Requires at least: 6.0
-Tested up to: 6.7
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 1.0.0
 License: GPLv2 or later
@@ -23,7 +23,7 @@ Turn your WordPress content and WooCommerce catalog into a RAG Cognitive Layer w
 * **Bidirectional Chat & Live Avatar Switching**: Visitors can start in Website Chat and click **Live Avatar** to speak face-to-face, or start in Live Avatar and switch to **Website Chat** to browse links and transcripts.
 * **Deep WooCommerce Store Intelligence**:
   * Indexes product descriptions, categories, SKUs, pricing, sale prices, attributes, and size/color variations into ChromaDB RAG.
-  * Attaches 3 signed live WooCommerce callback tools (`wc_search_products`, `wc_get_product_details`, `wc_lookup_order_status`) so your AI assistant always quotes live inventory, real-time prices, and verified customer order statuses (requiring both order number and billing email).
+  * Attaches 5 signed live WooCommerce callback tools (`wc_search_products`, `wc_get_product_details`, `wc_lookup_order_status`, `wc_get_cart`, `wc_get_customer_orders`) so your AI assistant always quotes live inventory, real-time prices, live shopping cart items/totals, and verified customer order statuses.
   * Sends current product page context so shoppers can ask *"Does this come in Medium?"* right on any product page.
 
 == External Services ==
@@ -32,7 +32,8 @@ This plugin connects to the **LastLayer Cloud Platform** (`https://sys.lastlayer
 
 * **What data is sent and when**:
   1. During admin setup and content sync: your site URL, site title, and the public text/metadata of the WordPress posts, pages, and WooCommerce products you explicitly choose to sync are sent to `https://sys.lastlayer.dev/api/v1/integrations/wordpress/*`.
-  2. When visitors open and interact with the enabled frontend widget: visitor messages, current page URL/title (and public WooCommerce product metadata on product pages), and optional visitor contact email (if entered for support follow-up) are sent to `https://sys.lastlayer.dev`.
+  2. When visitors open and interact with the enabled frontend widget: visitor messages, current page URL/title (and public WooCommerce product metadata on product pages), the visitor's WooCommerce session key (`wc_session_key`, used solely so the signed `wc_get_cart` callback tool can read that visitor's live shopping cart), and optional visitor contact email (if entered for support follow-up) are sent to `https://sys.lastlayer.dev`.
+  3. When a logged-in user interacts with the widget (if enabled in settings): their display name, email, username, and WordPress user ID are sent so the signed `wc_get_customer_orders` callback tool can retrieve their own recent orders.
   3. When WooCommerce Live Tools are enabled and a visitor asks about live product availability or their order status: LastLayer makes a signed HTTPS request to your site's `/wp-json/lastlayer/v1/wc/*` REST endpoints.
 * **Service Provider**: LastLayer (`https://lastlayer.dev`)
 * **Terms of Service & Privacy Policy**: `https://lastlayer.dev/terms.html`

@@ -1,18 +1,16 @@
 <?php
 /**
- * Plugin Name:       LastLayer AI — Live 3D Avatar & Chat for WordPress & WooCommerce
- * Plugin URI:        https://lastlayer.dev
- * Description:       Turn your WordPress pages, posts, and WooCommerce product catalog into an instant RAG Cognitive Layer with an embeddable AI Sales & Customer Support Chat and Live 3D Talking Avatar.
+ * Plugin Name:       LastLayer AI — Live 3D Avatar & Chat for WooCommerce
+ * Plugin URI:        https://github.com/LastKode/lastlayer_wordpress
+ * Description:       Turn your site pages, posts, and WooCommerce product catalog into an instant RAG Cognitive Layer with an embeddable AI Sales & Customer Support Chat and Live 3D Talking Avatar.
  * Version:           1.0.0
  * Requires at least: 6.0
- * Tested up to:      6.7
  * Requires PHP:      7.4
  * Author:            LastLayer
  * Author URI:        https://lastlayer.dev
  * License:           GPLv2 or later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       lastlayer-ai
- * Domain Path:       /languages
  * WC requires at least: 7.0
  * WC tested up to:   9.5
  *

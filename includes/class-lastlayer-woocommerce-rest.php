@@ -55,6 +55,26 @@ class LastLayer_AI_WooCommerce_REST {
 				'permission_callback' => array( __CLASS__, 'verify_webhook_secret' ),
 			)
 		);
+
+		register_rest_route(
+			'lastlayer/v1',
+			'/wc/cart',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( __CLASS__, 'handle_get_cart' ),
+				'permission_callback' => array( __CLASS__, 'verify_webhook_secret' ),
+			)
+		);
+
+		register_rest_route(
+			'lastlayer/v1',
+			'/wc/customer-orders',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( __CLASS__, 'handle_get_customer_orders' ),
+				'permission_callback' => array( __CLASS__, 'verify_webhook_secret' ),
+			)
+		);
 	}
 
 	/**
@@ -345,6 +365,193 @@ class LastLayer_AI_WooCommerce_REST {
 					'items'           => $line_items,
 					'customer_note'   => $order->get_customer_note(),
 				),
+			),
+			200
+		);
+	}
+
+	/**
+	 * Live shopping cart lookup directly from WooCommerce DB sessions (`wc_get_cart`).
+	 * Reads `wp_woocommerce_sessions` by `wc_session_key` (or signed-in `user_id`).
+	 *
+	 * @param WP_REST_Request $request POST request with `wc_session_key` and/or `user_id`.
+	 * @return WP_REST_Response
+	 */
+	public static function handle_get_cart( $request ) {
+		if ( ! function_exists( 'WC' ) || ! class_exists( 'WC_Session_Handler' ) ) {
+			return new WP_REST_Response( array( 'ok' => false, 'error' => 'WooCommerce session handler is not active.' ), 200 );
+		}
+
+		$params      = $request->get_json_params();
+		$session_key = isset( $params['wc_session_key'] ) ? sanitize_text_field( (string) $params['wc_session_key'] ) : sanitize_text_field( (string) $request->get_param( 'wc_session_key' ) );
+		$user_id_raw = isset( $params['user_id'] ) ? sanitize_text_field( (string) $params['user_id'] ) : sanitize_text_field( (string) $request->get_param( 'user_id' ) );
+
+		$lookup_key = '';
+		if ( '' !== $session_key ) {
+			$lookup_key = $session_key;
+		} elseif ( '' !== $user_id_raw && ctype_digit( $user_id_raw ) && (int) $user_id_raw > 0 ) {
+			$lookup_key = $user_id_raw;
+		}
+
+		$currency     = function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : 'USD';
+		$cart_url     = function_exists( 'wc_get_cart_url' ) ? wc_get_cart_url() : '';
+		$checkout_url = function_exists( 'wc_get_checkout_url' ) ? wc_get_checkout_url() : '';
+
+		if ( '' === $lookup_key ) {
+			return new WP_REST_Response(
+				array(
+					'ok'           => true,
+					'item_count'   => 0,
+					'subtotal'     => '$0.00',
+					'total'        => '$0.00',
+					'currency'     => $currency,
+					'cart_url'     => $cart_url,
+					'checkout_url' => $checkout_url,
+					'items'        => array(),
+					'note'         => 'Cart is currently empty (no active WooCommerce session yet).',
+				),
+				200
+			);
+		}
+
+		$handler = new WC_Session_Handler();
+		$session = $handler->get_session( $lookup_key, array() );
+		if ( ! is_array( $session ) || empty( $session['cart'] ) ) {
+			return new WP_REST_Response(
+				array(
+					'ok'           => true,
+					'item_count'   => 0,
+					'subtotal'     => '$0.00',
+					'total'        => '$0.00',
+					'currency'     => $currency,
+					'cart_url'     => $cart_url,
+					'checkout_url' => $checkout_url,
+					'items'        => array(),
+				),
+				200
+			);
+		}
+
+		$raw_cart = is_string( $session['cart'] ) ? maybe_unserialize( $session['cart'] ) : $session['cart'];
+		if ( ! is_array( $raw_cart ) ) {
+			$raw_cart = array();
+		}
+
+		$items_out  = array();
+		$item_count = 0;
+		$subtotal   = 0.0;
+
+		foreach ( $raw_cart as $ci ) {
+			if ( ! is_array( $ci ) ) {
+				continue;
+			}
+			$pid = ! empty( $ci['variation_id'] ) ? (int) $ci['variation_id'] : (int) ( isset( $ci['product_id'] ) ? $ci['product_id'] : 0 );
+			$qty = isset( $ci['quantity'] ) ? (int) $ci['quantity'] : 1;
+			if ( $pid <= 0 || $qty <= 0 ) {
+				continue;
+			}
+			$prod = wc_get_product( $pid );
+			if ( ! $prod ) {
+				continue;
+			}
+			$unit_price  = (float) $prod->get_price();
+			$line_total  = isset( $ci['line_total'] ) ? (float) $ci['line_total'] : ( $unit_price * $qty );
+			$item_count += $qty;
+			$subtotal   += $line_total;
+			$items_out[] = array(
+				'product_id' => $pid,
+				'name'       => html_entity_decode( $prod->get_name(), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+				'sku'        => $prod->get_sku(),
+				'quantity'   => $qty,
+				'unit_price' => html_entity_decode( wp_strip_all_tags( wc_price( $unit_price ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+				'line_total' => html_entity_decode( wp_strip_all_tags( wc_price( $line_total ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+				'url'        => get_permalink( $prod->get_id() ),
+			);
+		}
+
+		$totals  = isset( $session['cart_totals'] ) ? ( is_string( $session['cart_totals'] ) ? maybe_unserialize( $session['cart_totals'] ) : $session['cart_totals'] ) : array();
+		$tot_num = ( is_array( $totals ) && isset( $totals['total'] ) ) ? (float) $totals['total'] : $subtotal;
+		$sub_num = ( is_array( $totals ) && isset( $totals['subtotal'] ) ) ? (float) $totals['subtotal'] : $subtotal;
+
+		return new WP_REST_Response(
+			array(
+				'ok'           => true,
+				'item_count'   => $item_count,
+				'subtotal'     => html_entity_decode( wp_strip_all_tags( wc_price( $sub_num ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+				'total'        => html_entity_decode( wp_strip_all_tags( wc_price( $tot_num ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+				'currency'     => $currency,
+				'cart_url'     => $cart_url,
+				'checkout_url' => $checkout_url,
+				'items'        => $items_out,
+			),
+			200
+		);
+	}
+
+	/**
+	 * Signed-in customer recent orders lookup directly from WooCommerce DB (`wc_get_customer_orders`).
+	 *
+	 * @param WP_REST_Request $request POST request with `email` and/or `user_id`.
+	 * @return WP_REST_Response
+	 */
+	public static function handle_get_customer_orders( $request ) {
+		if ( ! function_exists( 'wc_get_orders' ) ) {
+			return new WP_REST_Response( array( 'ok' => false, 'error' => 'WooCommerce is not active.' ), 200 );
+		}
+
+		$params  = $request->get_json_params();
+		$user_id = isset( $params['user_id'] ) ? (int) $params['user_id'] : (int) $request->get_param( 'user_id' );
+		$email   = isset( $params['email'] ) ? strtolower( trim( sanitize_email( (string) $params['email'] ) ) ) : strtolower( trim( sanitize_email( (string) $request->get_param( 'email' ) ) ) );
+
+		if ( $user_id <= 0 && '' === $email ) {
+			return new WP_REST_Response(
+				array(
+					'ok'            => false,
+					'authenticated' => false,
+					'error'         => 'Customer is not signed in. Ask for their order number and billing email to use wc_lookup_order_status instead.',
+				),
+				200
+			);
+		}
+
+		$args = array(
+			'limit'   => 10,
+			'orderby' => 'date',
+			'order'   => 'DESC',
+		);
+		if ( $user_id > 0 ) {
+			$args['customer_id'] = $user_id;
+		} else {
+			$args['billing_email'] = $email;
+		}
+
+		$orders     = wc_get_orders( $args );
+		$orders_out = array();
+		foreach ( $orders as $order ) {
+			$items_out = array();
+			foreach ( $order->get_items() as $item ) {
+				$items_out[] = array(
+					'name'     => html_entity_decode( $item->get_name(), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+					'quantity' => (int) $item->get_quantity(),
+					'total'    => html_entity_decode( wp_strip_all_tags( $order->get_formatted_line_subtotal( $item ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+				);
+			}
+			$dc           = $order->get_date_created();
+			$orders_out[] = array(
+				'order_number' => $order->get_order_number(),
+				'status'       => wc_get_order_status_name( $order->get_status() ),
+				'date_created' => $dc ? $dc->date( 'Y-m-d' ) : '',
+				'total'        => html_entity_decode( wp_strip_all_tags( $order->get_formatted_order_total() ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+				'currency'     => $order->get_currency(),
+				'items'        => $items_out,
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'ok'          => true,
+				'order_count' => count( $orders_out ),
+				'orders'      => $orders_out,
 			),
 			200
 		);

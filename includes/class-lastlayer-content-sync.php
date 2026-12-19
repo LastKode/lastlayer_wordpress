@@ -158,17 +158,19 @@ class LastLayer_AI_Content_Sync {
 			'no_found_rows'  => true,
 		);
 
-		$excluded = self::get_excluded_ids( $settings );
-		if ( ! empty( $excluded ) ) {
-			$query_args['post__not_in'] = $excluded;
-		}
+		$excluded     = self::get_excluded_ids( $settings );
+		$excluded_map = array_flip( array_map( 'intval', $excluded ) );
 
 		$raw_ids = get_posts( $query_args );
 		$out     = array();
 		foreach ( $raw_ids as $pid ) {
-			$post = get_post( (int) $pid );
+			$pid_int = (int) $pid;
+			if ( isset( $excluded_map[ $pid_int ] ) ) {
+				continue;
+			}
+			$post = get_post( $pid_int );
 			if ( $post && self::is_post_syncable( $post, $settings ) ) {
-				$out[] = (int) $pid;
+				$out[] = $pid_int;
 			}
 		}
 		return $out;

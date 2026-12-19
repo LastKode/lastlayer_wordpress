@@ -19,9 +19,56 @@ class LastLayer_AI_Frontend {
 	 */
 	public static function init() {
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'enqueue_widget' ) );
+		add_action( 'rest_api_init', array( __CLASS__, 'register_visitor_context_route' ) );
 		add_filter( 'script_loader_tag', array( __CLASS__, 'decorate_widget_script_tag' ), 10, 2 );
 		add_shortcode( 'lastlayer_chat_button', array( __CLASS__, 'render_chat_button_shortcode' ) );
 		add_shortcode( 'lastlayer_avatar_button', array( __CLASS__, 'render_avatar_button_shortcode' ) );
+	}
+
+	/**
+	 * Register visitor-scoped REST endpoint returning live cart & logged-in account summary.
+	 * Uses only the caller's own session cookie / WP login — never exposes another customer's data.
+	 */
+	public static function register_visitor_context_route() {
+		register_rest_route(
+			'lastlayer-ai/v1',
+			'/visitor-context',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => '__return_true',
+				'callback'            => array( __CLASS__, 'handle_get_visitor_context' ),
+			)
+		);
+	}
+
+	/**
+	 * Return live WooCommerce cart + logged-in customer orders for the current browser visitor.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public static function handle_get_visitor_context() {
+		if ( function_exists( 'WC' ) && WC() && ! WC()->cart && function_exists( 'wc_load_cart' ) ) {
+			wc_load_cart();
+		}
+		$data = self::build_live_visitor_context();
+		return rest_ensure_response( $data );
+	}
+
+	/**
+	 * Build lightweight visitor session metadata so LastLayer AI native tools
+	 * (`wc_get_cart`, `wc_get_customer_orders`) can query the WooCommerce DB on demand.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function build_live_visitor_context() {
+		$meta = array();
+		if ( function_exists( 'WC' ) && WC() && WC()->session ) {
+			$cid = (string) WC()->session->get_customer_id();
+			if ( '' !== $cid ) {
+				$meta['wc_session_key'] = $cid;
+			}
+		}
+		return $meta;
 	}
 
 	/**
@@ -73,8 +120,14 @@ class LastLayer_AI_Frontend {
 			true
 		);
 
-		$page_ctx = self::build_current_page_context();
-		$inline   = 'window.LastLayerPageContext = ' . wp_json_encode( $page_ctx ) . ';';
+		$page_ctx     = self::build_current_page_context();
+		$visitor_meta = self::build_live_visitor_context();
+		$ctx_api_url  = esc_url_raw( rest_url( 'lastlayer-ai/v1/visitor-context' ) );
+		$wp_nonce     = wp_create_nonce( 'wp_rest' );
+		$inline       = 'window.LastLayerPageContext = ' . wp_json_encode( $page_ctx ) . ';';
+		$inline      .= 'window.LastLayerVisitorMeta = ' . wp_json_encode( $visitor_meta ) . ';';
+		$inline      .= 'window.LastLayerRefreshContext = function(){return fetch(' . wp_json_encode( $ctx_api_url ) . ',{credentials:"same-origin",headers:{"X-WP-Nonce":' . wp_json_encode( $wp_nonce ) . '}}).then(function(r){return r.ok?r.json():null;}).then(function(d){if(d&&typeof d==="object"){window.LastLayerVisitorMeta=Object.assign({},window.LastLayerVisitorMeta||{},d);}return window.LastLayerVisitorMeta;}).catch(function(){return window.LastLayerVisitorMeta;});};';
+		$inline      .= 'if(window.jQuery){window.jQuery(document.body).on("added_to_cart removed_from_cart updated_wc_div wc_fragments_refreshed",function(){if(window.LastLayerRefreshContext)window.LastLayerRefreshContext();});}';
 
 		if ( ! empty( $settings['pass_logged_in_user'] ) && is_user_logged_in() ) {
 			$wp_user = wp_get_current_user();

@@ -63,9 +63,11 @@ class LastLayer_AI_Admin {
 	 * Handle 1-Click Connect return callback (`?page=lastlayer-ai&ll_connect_code=...&state=...`).
 	 */
 	public static function handle_connect_callback() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Cross-site 1-Click Connect callback verified by one-time state transient below.
 		if ( ! isset( $_GET['page'] ) || 'lastlayer-ai' !== sanitize_key( wp_unslash( $_GET['page'] ) ) ) {
 			return;
 		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Cross-site 1-Click Connect callback verified by one-time state transient below.
 		if ( ! isset( $_GET['ll_connect_code'] ) ) {
 			return;
 		}
@@ -73,7 +75,9 @@ class LastLayer_AI_Admin {
 			return;
 		}
 
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Cross-site 1-Click Connect callback verified by one-time state transient below.
 		$code          = sanitize_text_field( wp_unslash( $_GET['ll_connect_code'] ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Cross-site 1-Click Connect callback verified by one-time state transient below.
 		$state         = isset( $_GET['state'] ) ? sanitize_text_field( wp_unslash( $_GET['state'] ) ) : '';
 		$saved_state   = (string) get_transient( 'lastlayer_ai_connect_state' );
 		delete_transient( 'lastlayer_ai_connect_state' );
